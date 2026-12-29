@@ -1,0 +1,119 @@
+diff --git a/submodules/StickerPackPreviewUI/Sources/StickerPackScreen.swift b/submodules/StickerPackPreviewUI/Sources/StickerPackScreen.swift
+index 7afc418..815a911 100644
+--- a/submodules/StickerPackPreviewUI/Sources/StickerPackScreen.swift
++++ b/submodules/StickerPackPreviewUI/Sources/StickerPackScreen.swift
+@@ -149,6 +149,8 @@ private final class StickerPackContainer: ASDisplayNode {
+     private let buttonNode: HighlightableButtonNode
+     private let titleNode: ImmediateTextNode
+     private var titlePlaceholderNode: ShimmerEffectNode?
++    private var utyaRow: UtyaStickerQuote?
++    private var utyaExpanded = false
+     private let titleContainer: ASDisplayNode
+     
+     private let topContainerNode: ASDisplayNode
+@@ -1989,7 +1991,31 @@ private final class StickerPackContainer: ASDisplayNode {
+         }
+         
+         let buttonInsets = ContainerViewLayout.concentricInsets(bottomInset: layout.intrinsicInsets.bottom, innerDiameter: 52.0, sideInset: 30.0)
+-        let titleAreaInset: CGFloat = 76.0
++        let theme = self.presentationData.theme
++        let pack = self.currentStickerPack?.0
++        let showQuote = theme.overallDarkAppearance && !self.isEditing &&
++            pack?.id.namespace == Namespaces.ItemCollection.CloudStickerPacks && pack?.id.id == UtyaStickerQuote.packId
++        let rowHeight: CGFloat = self.utyaExpanded ? min(208.0, max(120.0, layout.size.height * 0.28)) : 54.0
++        let titleAreaInset: CGFloat = 76.0 + (showQuote ? rowHeight : 0.0)
++        if showQuote {
++            let row = self.utyaRow ?? UtyaStickerQuote(compact: false)
++            if self.utyaRow == nil {
++                self.utyaRow = row
++                self.topContainerNode.view.addSubview(row)
++                row.onTap = { [weak self] in
++                    guard let self, let (currentLayout, _, _, _) = self.validLayout else { return }
++                    self.utyaExpanded.toggle()
++                    self.updateLayout(layout: currentLayout, transition: .animated(duration: 0.25, curve: .easeInOut))
++                }
++            }
++            row.configure(theme: theme, title: pack?.title ?? "Duck", expanded: self.utyaExpanded)
++            let width = layout.size.width - layout.safeInsets.left - layout.safeInsets.right
++            transition.updateFrame(view: row, frame: CGRect(x: layout.safeInsets.left, y: 66.0, width: width, height: rowHeight))
++        } else {
++            self.utyaRow?.removeFromSuperview()
++            self.utyaRow = nil
++            self.utyaExpanded = false
++        }
+         let buttonHeight: CGFloat = 52.0
+         let buttonSideInset: CGFloat = 30.0
+         let actionAreaHeight: CGFloat = buttonHeight + buttonInsets.bottom
+@@ -2241,7 +2267,7 @@ private final class StickerPackContainer: ASDisplayNode {
+             buttonView.frame = buttonFrame
+         }
+         
+-        let topEdgeEffectFrame = CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: layout.size.width, height: 90.0))
++        let topEdgeEffectFrame = CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: layout.size.width, height: titleAreaInset + 14.0))
+         transition.updateFrame(view: self.topEdgeEffectView, frame: topEdgeEffectFrame)
+         self.topEdgeEffectView.update(content: self.presentationData.theme.actionSheet.opaqueItemBackgroundColor, blur: true, alpha: 0.9, rect: topEdgeEffectFrame, edge: .top, edgeSize: topEdgeEffectFrame.height, transition: ComponentTransition(transition))
+         
+@@ -2352,7 +2378,7 @@ private final class StickerPackContainer: ASDisplayNode {
+         
+         transition.updateFrame(node: self.titleContainer, frame: titleContainerFrame)
+         
+-        transition.updateFrame(node: self.topContainerNode, frame: CGRect(origin: CGPoint(x: backgroundFrame.minX, y: backgroundFrame.minY), size: CGSize(width: backgroundFrame.width, height: 76.0)))
++        transition.updateFrame(node: self.topContainerNode, frame: CGRect(origin: CGPoint(x: backgroundFrame.minX, y: backgroundFrame.minY), size: CGSize(width: backgroundFrame.width, height: titleAreaInset)))
+     }
+     
+     private func enqueueTransaction(_ transaction: StickerPackPreviewGridTransaction) {
+diff --git a/submodules/TelegramUI/Components/EntityKeyboard/Sources/EmojiPagerContentComponent.swift b/submodules/TelegramUI/Components/EntityKeyboard/Sources/EmojiPagerContentComponent.swift
+index c9be1be..2040b47 100644
+--- a/submodules/TelegramUI/Components/EntityKeyboard/Sources/EmojiPagerContentComponent.swift
++++ b/submodules/TelegramUI/Components/EntityKeyboard/Sources/EmojiPagerContentComponent.swift
+@@ -3560,6 +3560,7 @@ public final class EmojiPagerContentComponent: Component {
+                         actionButtonTitle: actionButtonTitle,
+                         actionButtonIsCompact: actionButtonIsCompact,
+                         title: title,
++                        packId: (itemGroup.groupId.base as? EngineItemCollectionId)?.id,
+                         subtitle: itemGroup.subtitle,
+                         badge: itemGroup.badge,
+                         isPremiumLocked: itemGroup.isPremiumLocked,
+diff --git a/submodules/TelegramUI/Components/EntityKeyboard/Sources/GroupHeaderLayer.swift b/submodules/TelegramUI/Components/EntityKeyboard/Sources/GroupHeaderLayer.swift
+index d0e9421..6b842aa 100644
+--- a/submodules/TelegramUI/Components/EntityKeyboard/Sources/GroupHeaderLayer.swift
++++ b/submodules/TelegramUI/Components/EntityKeyboard/Sources/GroupHeaderLayer.swift
+@@ -16,6 +16,7 @@ final class GroupHeaderLayer: UIView {
+     private let actionPressed: () -> Void
+     private let performItemAction: (EmojiPagerContentComponent.Item, UIView, CGRect, CALayer) -> Void
+     
++    private var utyaHeader: UtyaStickerQuote?
+     private let textLayer: SimpleLayer
+     private let tintTextLayer: SimpleLayer
+     
+@@ -74,6 +75,7 @@ final class GroupHeaderLayer: UIView {
+         actionButtonTitle: String?,
+         actionButtonIsCompact: Bool,
+         title: String,
++        packId: Int64? = nil,
+         subtitle: String?,
+         badge: String?,
+         isPremiumLocked: Bool,
+@@ -313,6 +315,22 @@ final class GroupHeaderLayer: UIView {
+         self.textLayer.frame = textFrame
+         self.tintTextLayer.frame = textFrame
+         self.tintTextLayer.isHidden = !needsTintText
++        let showPrice = isStickers && packId == UtyaStickerQuote.packId && theme.overallDarkAppearance &&
++            subtitle == nil && badge == nil && !isPremiumLocked && embeddedItems == nil
++        self.textLayer.isHidden = showPrice
++        if showPrice {
++            self.tintTextLayer.isHidden = true
++            let row = self.utyaHeader ?? UtyaStickerQuote(compact: true)
++            if self.utyaHeader == nil {
++                self.utyaHeader = row
++                self.addSubview(row)
++            }
++            row.configure(theme: theme, title: title)
++            row.frame = CGRect(x: titleHorizontalOffset, y: textOffsetY, width: max(0, textConstrainedWidth), height: max(17, textSize.height))
++        } else {
++            self.utyaHeader?.removeFromSuperview()
++            self.utyaHeader = nil
++        }
+         
+         if let badgeLayer = self.badgeLayer, let tintBadgeLayer = self.tintBadgeLayer {
+             badgeLayer.frame = CGRect(origin: CGPoint(x: textFrame.maxX + 4.0, y: 0.0), size: badgeLayer.frame.size)

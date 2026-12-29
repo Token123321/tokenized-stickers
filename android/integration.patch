@@ -1,0 +1,111 @@
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/StickerSetNameCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/StickerSetNameCell.java
+index 4642573..730e0b3 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/StickerSetNameCell.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/StickerSetNameCell.java
+@@ -40,6 +40,7 @@ import org.telegram.ui.Components.ForegroundColorSpanThemable;
+ import org.telegram.ui.ActionBar.ThemeDescription;
+ import org.telegram.ui.Components.ColorSpanUnderline;
+ import org.telegram.ui.Components.LayoutHelper;
++import org.telegram.ui.Components.UtyaQuoteView;
+ import org.telegram.ui.Components.RecyclerListView;
+ import org.telegram.ui.Components.ScaleStateListAnimator;
+ 
+@@ -52,6 +53,20 @@ public class StickerSetNameCell extends FrameLayout {
+     private final TextView urlTextView;
+     private final TextView editView;
+     private final ImageView buttonView;
++    private UtyaQuoteView utyaQuote;
++
++    public void bindStickerToken(long packId) {
++        if (!isEmoji && UtyaQuoteView.matches(packId, resourcesProvider)) {
++            if (utyaQuote == null) {
++                utyaQuote = new UtyaQuoteView(getContext(), resourcesProvider, true);
++                addView(utyaQuote, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 27, Gravity.TOP, 72, 0, 16, 0));
++            }
++            utyaQuote.setVisibility(VISIBLE);
++        } else if (utyaQuote != null) {
++            utyaQuote.setVisibility(GONE);
++        }
++    }
++
+     private boolean empty;
+     private boolean isEmoji;
+ 
+@@ -176,6 +191,7 @@ public class StickerSetNameCell extends FrameLayout {
+     }
+ 
+     public void setText(CharSequence text, int resId, CharSequence iconAccDescr, int index, int searchLength) {
++        bindStickerToken(0);
+         stickerSetName = text;
+         stickerSetNameSearchIndex = index;
+         stickerSetNameSearchLength = searchLength;
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/EmojiView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/EmojiView.java
+index e820d96..95f5018 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/EmojiView.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/EmojiView.java
+@@ -7152,6 +7152,7 @@ public class EmojiView extends FrameLayout implements
+                             TLRPC.TL_messages_stickerSet set = (TLRPC.TL_messages_stickerSet) object;
+                             if (set.set != null) {
+                                 cell.setText(set.set.title, 0);
++                                cell.bindStickerToken(set.set.id);
+                                 if (set.set.creator && !disableStickerEditor) {
+                                     cell.setEdit(v -> {
+                                         delegate.onShowStickerSet(set.set, null, true);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/StickersAlert.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/StickersAlert.java
+index eb57ab8..c6e8e0a 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/StickersAlert.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/StickersAlert.java
+@@ -142,6 +142,7 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
+     private GridAdapter adapter;
+     private ItemTouchHelper dragAndDropHelper;
+     private TLRPC.Document draggedDocument;
++    private UtyaQuoteView utyaQuote;
+     private LinkSpanDrawable.LinksTextView titleTextView;
+     private TextView descriptionTextView;
+     private ActionBarMenuItem optionsButton;
+@@ -758,7 +759,7 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
+                 } else if (stickerSetCovereds != null) {
+                     contentSize = dp(8) + params.bottomMargin + dp(60) * stickerSetCovereds.size() + adapter.stickersRowCount * itemHeight + backgroundPaddingTop + dp(24);
+                 } else {
+-                    contentSize = dp(48) + params.bottomMargin + (Math.max(isEmoji() ? 2 : 3, (stickerSet != null ? (int) Math.ceil(stickerSet.documents.size() / spansCount) : 0))) * itemHeight + backgroundPaddingTop + AndroidUtilities.statusBarHeight;
++                    contentSize = params.topMargin + params.bottomMargin + (Math.max(isEmoji() ? 2 : 3, (stickerSet != null ? (int) Math.ceil(stickerSet.documents.size() / spansCount) : 0))) * itemHeight + backgroundPaddingTop + AndroidUtilities.statusBarHeight;
+                 }
+                 if (isEmoji()) {
+                     contentSize += itemHeight * .15f;
+@@ -1103,6 +1104,9 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
+         gridView.setEmptyView(emptyView);
+         emptyView.setOnTouchListener((v, event) -> true);
+ 
++        utyaQuote = new UtyaQuoteView(context, resourcesProvider, false);
++        utyaQuote.setVisibility(View.GONE);
++        containerView.addView(utyaQuote, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 60, Gravity.TOP, 0, 48, 0, 0));
+         titleTextView = new LinkSpanDrawable.LinksTextView(context);
+         titleTextView.setLines(1);
+         titleTextView.setSingleLine(true);
+@@ -1431,6 +1435,18 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
+         if (titleTextView == null) {
+             return;
+         }
++        boolean showQuote = stickerSetCovereds == null && importingStickers == null &&
++                stickerSet != null && stickerSet.set != null && !stickerSet.set.emojis && !stickerSet.set.masks &&
++                UtyaQuoteView.matches(stickerSet.set.id, resourcesProvider);
++        if (showQuote != (utyaQuote.getVisibility() == View.VISIBLE)) {
++            utyaQuote.setVisibility(showQuote ? View.VISIBLE : View.GONE);
++            utyaQuote.setTranslationY(scrollOffsetY);
++            int header = dp(showQuote ? 108 : 48);
++            ((ViewGroup.MarginLayoutParams) gridView.getLayoutParams()).topMargin = header;
++            ((ViewGroup.MarginLayoutParams) shadow[0].getLayoutParams()).topMargin = header;
++            gridView.requestLayout();
++            shadow[0].requestLayout();
++        }
+         if (stickerSet != null && stickerSet.documents != null && !stickerSet.documents.isEmpty()) {
+             SpannableStringBuilder stringBuilder = null;
+             CharSequence title = stickerSet.set.title;
+@@ -1897,6 +1913,7 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
+ //        gridView.setTopGlowOffset(newOffset);
+         if (stickerSetCovereds == null) {
+             titleTextView.setTranslationY(newOffset);
++            if (utyaQuote != null) utyaQuote.setTranslationY(newOffset);
+             if (descriptionTextView != null) {
+                 descriptionTextView.setTranslationY(newOffset);
+             }
